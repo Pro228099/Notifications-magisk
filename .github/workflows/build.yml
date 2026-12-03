@@ -18,10 +18,13 @@ jobs:
     if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip ci]') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout (SHA-256 repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git config --global "http.https://github.com/.extraheader" "AUTHORIZATION: basic $AUTH"
+          git clone --quiet "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: ShellCheck
         run: |
