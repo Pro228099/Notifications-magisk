@@ -1,3 +1,10 @@
+## v1.0.0 (2026-12-03)
+
+- Fix CI checkout for SHA-256 repository
+- Optimize scheduler loop and config parsing
+- Add Notifications Scheduler Magisk module
+- Initial commit
+
 # Changelog
 
 ## v1.0.0
