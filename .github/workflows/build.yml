@@ -128,7 +128,7 @@ jobs:
           }
           EOF
 
-          if [ -f CHANGELOG.md ] && grep -Fq "## $VERSION " CHANGELOG.md; then
+          if [ -f CHANGELOG.md ] && grep -Fq "## $VERSION" CHANGELOG.md; then
             echo "changelog already contains $VERSION"
           else
             {
