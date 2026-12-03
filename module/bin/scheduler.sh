@@ -7,6 +7,7 @@ SELF_DIR=$(cd "$SELF_DIR" 2>/dev/null && pwd)
 nss_init_dirs
 
 cleanup() {
+  nss_release_lock
   rm -f "$NSS_DATA_DIR/daemon.pid" 2>/dev/null
   nss_log "scheduler stopped"
 }
@@ -27,8 +28,19 @@ if command -v getprop >/dev/null 2>&1; then
   sleep 5
 fi
 
-nss_log 'scheduler loop started'
+sleep_to_next_minute() {
+  sec=$(date +%S 2>/dev/null)
+  case "$sec" in
+    ''|*[!0-9]*) sleep 20; return 0 ;;
+  esac
+  sec=${sec#0}
+  [ -z "$sec" ] && sec=0
+  [ "$sec" -ge 60 ] && sec=0
+  sleep $((60 - sec))
+}
+
+nss_log 'scheduler loop started (minute ticks)'
 while :; do
   nss_tick
-  sleep 20
+  sleep_to_next_minute
 done

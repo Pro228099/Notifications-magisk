@@ -562,7 +562,7 @@
   }
 
   function refreshStatus() {
-    if (!state.bridgeObj || state.refreshing) return Promise.resolve();
+    if (!state.bridgeObj || state.refreshing || document.hidden) return Promise.resolve();
     state.refreshing = true;
     return kexec("sh '" + state.modDir + "/bin/ctl.sh' status 2>&1").then(function (out) {
       var status = {};

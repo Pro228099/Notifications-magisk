@@ -6,6 +6,8 @@ NSS_CONFIG=${NSS_CONFIG:-$NSS_DATA_DIR/config}
 NSS_STATE=${NSS_STATE:-$NSS_DATA_DIR/state}
 NSS_LOG=${NSS_LOG:-$NSS_DATA_DIR/scheduler.log}
 NSS_LOCK=${NSS_LOCK:-$NSS_DATA_DIR/lock}
+NSS_CR=$(printf '\r')
+set -f
 
 nss_init_dirs() {
   [ -d "$NSS_DATA_DIR" ] || mkdir -p "$NSS_DATA_DIR" 2>/dev/null
@@ -32,13 +34,17 @@ nss_api() {
 
 nss_version() {
   if [ -n "${NSS_MODDIR:-}" ] && [ -f "$NSS_MODDIR/module.prop" ]; then
-    sed -n 's/^version=//p' "$NSS_MODDIR/module.prop" | head -n 1
-  else
-    printf 'unknown\n'
+    while IFS='=' read -r key value; do
+      if [ "$key" = version ]; then
+        printf '%s\n' "$value"
+        return 0
+      fi
+    done <"$NSS_MODDIR/module.prop"
   fi
+  printf 'unknown\n'
 }
 
-nss_time_to_min() {
+nss_parse_time() {
   case "$1" in
     [0-9][0-9]:[0-9][0-9]) ;;
     *) return 1 ;;
@@ -51,26 +57,34 @@ nss_time_to_min() {
   [ -z "$mm" ] && mm=0
   [ "$hh" -ge 0 ] && [ "$hh" -le 23 ] || return 1
   [ "$mm" -ge 0 ] && [ "$mm" -le 59 ] || return 1
-  printf '%s\n' "$((hh * 60 + mm))"
+  parsed_min=$((hh * 60 + mm))
+  return 0
 }
 
 nss_load_time() {
-  if [ -n "${NSS_TEST_NOW_MIN:-}" ]; then
+  if [ -n "${NSS_TEST_NOW_MIN:-}" ] && [ -n "${NSS_TEST_WEEKDAY:-}" ]; then
     now_min=$NSS_TEST_NOW_MIN
-  else
-    hh=$(date +%H)
-    mm=$(date +%M)
-    hh=${hh#0}
-    [ -z "$hh" ] && hh=0
-    mm=${mm#0}
-    [ -z "$mm" ] && mm=0
-    now_min=$((hh * 60 + mm))
-  fi
-  if [ -n "${NSS_TEST_WEEKDAY:-}" ]; then
     weekday=$NSS_TEST_WEEKDAY
+    now_iso=$(date '+%Y-%m-%dT%H:%M:%S' 2>/dev/null)
   else
-    w=$(date +%w)
-    if [ "$w" = 0 ]; then
+    # shellcheck disable=SC2046
+    set -- $(date '+%w %H %M %Y-%m-%dT%H:%M:%S' 2>/dev/null)
+    w=${1:-1}
+    hh=${2:-00}
+    mm=${3:-00}
+    now_iso=${4:-}
+    if [ -n "${NSS_TEST_NOW_MIN:-}" ]; then
+      now_min=$NSS_TEST_NOW_MIN
+    else
+      hh=${hh#0}
+      [ -z "$hh" ] && hh=0
+      mm=${mm#0}
+      [ -z "$mm" ] && mm=0
+      now_min=$((hh * 60 + mm))
+    fi
+    if [ -n "${NSS_TEST_WEEKDAY:-}" ]; then
+      weekday=$NSS_TEST_WEEKDAY
+    elif [ "$w" = 0 ]; then
       weekday=7
     else
       weekday=$((w + 0))
@@ -78,17 +92,14 @@ nss_load_time() {
   fi
   case "$now_min" in ''|*[!0-9]*) now_min=0 ;; esac
   case "$weekday" in 1|2|3|4|5|6|7) ;; *) weekday=1 ;; esac
-  now_iso=$(date '+%Y-%m-%dT%H:%M:%S')
 }
 
-nss_rule_active() {
+nss_rule_active_min() {
   enabled=$1
   days=$2
-  start=$3
-  end=$4
+  s=$3
+  e=$4
   [ "$enabled" = 1 ] || return 1
-  s=$(nss_time_to_min "$start") || return 1
-  e=$(nss_time_to_min "$end") || return 1
   in_today=0
   in_prev=0
   case ",$days," in
@@ -134,7 +145,9 @@ nss_scan() {
   desired_ringer=0
   [ -f "$NSS_CONFIG" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
-    line=$(printf '%s' "$line" | tr -d '\r')
+    case "$line" in
+      *"$NSS_CR") line=${line%"$NSS_CR"} ;;
+    esac
     case "$line" in
       ''|\#*) continue ;;
       lang=*) lang=${line#lang=} ;;
@@ -154,15 +167,19 @@ nss_scan() {
         end=$4
         dnd=$5
         ringer=$6
-        days=$(printf '%s' "$days" | tr -d ' ')
+        case "$days" in
+          *' '*) days=$(printf '%s' "$days" | tr -d ' ') ;;
+        esac
         case "$enabled" in 0|1) ;; *) continue ;; esac
         case "$dnd" in 0|1|2|3) ;; *) continue ;; esac
         case "$ringer" in 0|1|2) ;; *) continue ;; esac
         case "$days" in ''|*[!0-9,]*) continue ;; esac
-        nss_time_to_min "$start" >/dev/null || continue
-        nss_time_to_min "$end" >/dev/null || continue
+        nss_parse_time "$start" || continue
+        s_min=$parsed_min
+        nss_parse_time "$end" || continue
+        e_min=$parsed_min
         [ "$enabled" = 1 ] && rules_enabled=$((rules_enabled + 1))
-        if nss_rule_active "$enabled" "$days" "$start" "$end"; then
+        if nss_rule_active_min "$enabled" "$days" "$s_min" "$e_min"; then
           active_count=$((active_count + 1))
           nss_merge_actions "$dnd" "$ringer"
         fi
