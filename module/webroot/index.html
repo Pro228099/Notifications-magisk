@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0f1420">
+  <title>Notifications Scheduler</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+            <path d="M10 21h4"></path>
+            <path d="M3 3l18 18"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 data-i18n="appTitle">Тихие уведомления</h1>
+          <p class="sub" data-i18n="subtitle">Тихий режим по времени</p>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="ru">RU</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+    </header>
+
+    <div id="bridgeWarning" class="banner" hidden></div>
+
+    <main>
+      <section class="card status-card">
+        <div class="status-head">
+          <div>
+            <p class="label" data-i18n="status">Статус</p>
+            <p class="status-value" id="statusValue">—</p>
+          </div>
+          <span class="pill" id="statusPill">—</span>
+        </div>
+        <div class="status-grid">
+          <div>
+            <span data-i18n="currentDnd">Не беспокоить</span>
+            <strong id="currentDnd">—</strong>
+          </div>
+          <div>
+            <span data-i18n="currentRinger">Звонок</span>
+            <strong id="currentRinger">—</strong>
+          </div>
+          <div>
+            <span data-i18n="nextSwitch">Следующее</span>
+            <strong id="nextSwitch">—</strong>
+          </div>
+        </div>
+        <p class="hint" id="nextHint"></p>
+        <p class="version" id="versionLine">—</p>
+      </section>
+
+      <section class="rules-section">
+        <div class="section-head">
+          <h2 data-i18n="rules">Правила</h2>
+          <button type="button" id="addRule" class="btn secondary" data-i18n="addRule">Добавить правило</button>
+        </div>
+        <div id="rules"></div>
+        <p id="emptyState" class="empty" data-i18n="empty" hidden>Нет правил. Добавьте первое расписание.</p>
+      </section>
+
+      <section class="card options-card">
+        <label class="switch-row">
+          <span class="switch-text">
+            <strong data-i18n="restoreTitle">Восстанавливать прежний режим</strong>
+            <small data-i18n="restoreHint">После окончания расписания вернуть DND и звонок как было.</small>
+          </span>
+          <input type="checkbox" id="restore">
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+      </section>
+    </main>
+
+    <footer class="savebar">
+      <span id="dirty" class="dirty" data-i18n="unsaved" hidden>Есть несохранённые изменения</span>
+      <button type="button" id="save" class="btn primary" data-i18n="save">Сохранить</button>
+    </footer>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

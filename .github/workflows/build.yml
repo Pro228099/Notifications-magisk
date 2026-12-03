@@ -1,0 +1,167 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip ci]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck -s sh -e SC1090,SC1091,SC2034,SC3043 \
+            module/bin/*.sh module/*.sh tests/*.sh build.sh
+
+      - name: Syntax check
+        run: |
+          for file in module/bin/*.sh module/*.sh tests/*.sh build.sh; do
+            sh -n "$file"
+          done
+          node --check module/webroot/app.js
+
+      - name: Logic tests
+        run: sh tests/test_ctl.sh
+
+      - name: Compute next version
+        id: version
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          LAST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          REUSE=0
+          if [ -n "$LAST_TAG" ] && ! gh release view "$LAST_TAG" >/dev/null 2>&1; then
+            REUSE=1
+            VERSION="$LAST_TAG"
+          fi
+          if [ "$REUSE" = 0 ]; then
+            if [ -z "$LAST_TAG" ]; then
+              VERSION="v1.0.0"
+            else
+              BASE=${LAST_TAG#v}
+              MAJOR=${BASE%%.*}
+              REST=${BASE#*.}
+              MINOR=${REST%%.*}
+              PATCH=${REST#*.}
+              case "$PATCH" in *[!0-9]*) PATCH=0 ;; esac
+              PATCH=$((PATCH + 1))
+              VERSION="v$MAJOR.$MINOR.$PATCH"
+            fi
+          fi
+          IFS=. read -r MAJOR MINOR PATCH <<EOF
+          ${VERSION#v}
+          EOF
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+
+          NOTES="$RUNNER_TEMP/notes.md"
+          if [ -n "$LAST_TAG" ]; then
+            git log --no-merges --pretty=format:'- %s' "$LAST_TAG..HEAD" | head -n 60 >"$NOTES"
+          else
+            git log --no-merges --pretty=format:'- %s' -n 40 >"$NOTES"
+          fi
+          [ -s "$NOTES" ] || printf -- '- Initial release\n' >"$NOTES"
+          printf '\n' >>"$NOTES"
+
+          {
+            printf 'VERSION=%s\n' "$VERSION"
+            printf 'VERSION_CODE=%s\n' "$VERSION_CODE"
+            printf 'LAST_TAG=%s\n' "$LAST_TAG"
+          } >>"$GITHUB_ENV"
+          {
+            printf 'version=%s\n' "$VERSION"
+            printf 'code=%s\n' "$VERSION_CODE"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Build module zip
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./build.sh
+          else
+            ./build.sh "$VERSION" "$VERSION_CODE"
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-zip
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Publish metadata, tag and release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          sed -i "s/^version=.*/version=$VERSION/; s/^versionCode=.*/versionCode=$VERSION_CODE/" module/module.prop
+
+          cat >update.json <<EOF
+          {
+            "version": "$VERSION",
+            "versionCode": $VERSION_CODE,
+            "zipUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}/Notifications-magisk-${VERSION}.zip",
+            "changelog": "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/CHANGELOG.md"
+          }
+          EOF
+
+          if [ -f CHANGELOG.md ] && grep -Fq "## $VERSION " CHANGELOG.md; then
+            echo "changelog already contains $VERSION"
+          else
+            {
+              printf '## %s (%s)\n\n' "$VERSION" "$(date -u +%Y-%m-%d)"
+              cat "$RUNNER_TEMP/notes.md"
+              printf '\n'
+              if [ -f CHANGELOG.md ]; then cat CHANGELOG.md; fi
+            } >CHANGELOG.md.new
+            mv CHANGELOG.md.new CHANGELOG.md
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add module/module.prop update.json CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "metadata already up to date"
+          else
+            git commit -m "chore: release $VERSION [skip ci]"
+            pushed=0
+            for _ in 1 2 3; do
+              if git push origin HEAD:main; then
+                pushed=1
+                break
+              fi
+              sleep 3
+              git pull --rebase origin main || true
+            done
+            [ "$pushed" = 1 ] || { echo "could not push metadata" >&2; exit 1; }
+          fi
+
+          git tag -f "$VERSION"
+          git push origin "$VERSION" --force
+
+          ZIP="dist/Notifications-magisk-$VERSION.zip"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$ZIP" --clobber
+          else
+            gh release create "$VERSION" "$ZIP" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

@@ -1,0 +1,9 @@
+id=notifications_scheduler
+name=Notifications Scheduler
+version=v1.0.0
+versionCode=10000
+minApi=26
+author=Pro228099
+description=Silent mode and Do Not Disturb scheduler by time and weekdays. WebUI for KsuWebUI. / Тихий режим и «Не беспокоить» по времени и дням недели.
+updateJson=https://raw.githubusercontent.com/Pro228099/Notifications-magisk/main/update.json
+support=https://github.com/Pro228099/Notifications-magisk/issues
